@@ -156,6 +156,7 @@ import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
+import * as LiveData from "./htmlRender/LiveData.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -3371,6 +3372,7 @@ const layerWsRpc = (
         const originProps = clientAnalyticsProps;
         const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
         const threadViewers = yield* ThreadViewers.ThreadViewers;
+        const liveData = yield* LiveData.LiveData;
         const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
         const homeWidgets = yield* HomeWidgets.HomeWidgetService;
@@ -4966,7 +4968,7 @@ const layerWsRpc = (
           [WS_METHODS.previewReportStatus]: (input) => previewManager.reportStatus(input),
           [WS_METHODS.subscribePreviewEvents]: (_input) => previewManager.events,
           [WS_METHODS.subscribeHtmlRenderData]: ({ attachmentId }) =>
-            threadViewers.liveData.subscribe(attachmentId),
+            liveData.subscribe(attachmentId),
           [WS_METHODS.subscribeHtmlPreviewTheme]: ({ threadId, theme }) =>
             threadViewers.watchPreviewTheme(threadId, theme),
           [WS_METHODS.deviceConfigure]: (input) => deviceService.configure(input),

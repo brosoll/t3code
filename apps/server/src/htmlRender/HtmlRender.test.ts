@@ -12,12 +12,14 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import * as NodeDgram from "node:dgram";
 import * as NodeHttp from "node:http";
 import * as NodeURL from "node:url";
 
 import { resolveAttachmentPathById } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as LiveData from "./LiveData.ts";
 import * as HtmlRender from "./HtmlRender.ts";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
@@ -31,7 +33,7 @@ const layerHtmlRender = (
   ),
 ) =>
   HtmlRender.layer.pipe(
-    Layer.provideMerge(ThreadViewers.layer),
+    Layer.provideMerge(Layer.merge(ThreadViewers.layer, LiveData.layer)),
     Layer.provide(
       Layer.succeed(
         PreviewBrowser.PreviewBrowser,
@@ -58,7 +60,7 @@ describe("HtmlRender", () => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const html = yield* HtmlRender.HtmlRender;
-      const { liveData } = yield* ThreadViewers.ThreadViewers;
+      const liveData = yield* LiveData.LiveData;
       const dir = yield* fs.makeTempDirectoryScoped();
       const livePath = path.join(dir, "progress.json");
       const input = {
@@ -70,6 +72,11 @@ describe("HtmlRender", () => {
       };
       const initial = '{"percent":0}';
       const final = '{"percent":100,"done":true}';
+      for (const invalid of ["{", "[]", JSON.stringify({ value: "x".repeat(64 * 1024) })]) {
+        yield* fs.writeFileString(livePath, invalid);
+        const error = yield* html.publish({ ...input, localImages: true }).pipe(Effect.flip);
+        expect(error._tag).toBe("HtmlRenderDataError");
+      }
       yield* fs.writeFileString(livePath, initial);
       yield* html.publish({ ...input, localImages: false }).pipe(Effect.flip);
       const card = yield* html.publish({ ...input, localImages: true });
@@ -84,6 +91,28 @@ describe("HtmlRender", () => {
       expect(seen.at(-1)?.json).toBe(final);
       yield* fs.remove(livePath);
       expect(yield* Stream.runCollect(samples())).toEqual([{ json: final, done: true }]);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("ends idle live streams on eviction or expiry and replays only retained cards", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const liveData = yield* LiveData.LiveData;
+      const dir = yield* fs.makeTempDirectoryScoped();
+      const live = path.join(dir, "live.json");
+      const done = path.join(dir, "done.json");
+      yield* fs.writeFileString(live, "{}");
+      yield* fs.writeFileString(done, '{"done":true}');
+      yield* liveData.start("old", live);
+      yield* liveData.start("current", live);
+      const old = liveData.subscribe("old");
+      for (let i = 0; i < 127; i++) yield* liveData.start(String(i), done);
+      const latest = [{ json: "{}", done: false }];
+      expect(yield* Stream.runCollect(old)).toEqual(latest);
+      expect(yield* Stream.runCollect(liveData.subscribe("old"))).toEqual([]);
+      yield* TestClock.adjust("1 hour");
+      expect(yield* Stream.runCollect(liveData.subscribe("current"))).toEqual(latest);
     }).pipe(Effect.provide(layerTest)),
   );
 

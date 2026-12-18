@@ -151,8 +151,9 @@ if (window.parent !== window) {
     const port = event.ports[0];
     if (!port) return;
     port.onmessage = ({ data }) => {
-      latest = data;
-      for (const listener of listeners) listener(data);
+      // Parse in the sandbox so the host never needs to clone a deeply nested object.
+      latest = JSON.parse(data);
+      for (const listener of listeners) listener(latest);
     };
   });
 }

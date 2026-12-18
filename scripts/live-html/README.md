@@ -29,4 +29,4 @@ for i in $(seq 1 100); do
 done
 ```
 
-Reload the chat. The card should still read **Done · 100%**. The first `done: true` stops the watch. The server keeps the latest sample for up to 128 cards in memory, not across server restarts. Watches expire after one hour. Only publish non-sensitive JSON objects (64 KiB maximum); the HTML page receives the entire object. `window.t3.onData(callback)` returns an unsubscribe function. This is a latest-value feed, not an event log.
+Reload the chat. The card should still read **Done · 100%**. The first `done: true` stops the watch. The file must contain a valid object when published. Later invalid or incomplete writes leave the last good sample on screen. The server keeps the latest sample for up to 128 cards in memory, not across server restarts. Watches expire after one hour. Only publish non-sensitive JSON objects (64 KiB maximum); the HTML page receives the entire object. `window.t3.onData(callback)` returns an unsubscribe function. This is a latest-value feed, not an event log.
