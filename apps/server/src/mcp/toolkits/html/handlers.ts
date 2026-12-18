@@ -87,8 +87,19 @@ const handlers = {
       const { thread } = yield* McpInvocationContext.requireThreadScope(scope, "html_render");
       const htmlRender = yield* HtmlRender.HtmlRender;
       const source = yield* pageSource(input);
+      if (input.live && !source.localImages)
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Live JSON files require a full-access thread.",
+        });
       const reference = yield* htmlRender
-        .publish({ ...source, threadId: thread.threadId, title: input.title, height: input.height })
+        .publish({
+          ...source,
+          livePath: input.live?.path,
+          threadId: thread.threadId,
+          title: input.title,
+          height: input.height,
+        })
         .pipe(Effect.mapError(toFailure));
       return {
         htmlRender: reference,

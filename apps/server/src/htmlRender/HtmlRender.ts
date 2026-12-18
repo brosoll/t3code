@@ -27,6 +27,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -232,6 +233,7 @@ export class HtmlRender extends Context.Service<
     readonly publish: (
       input: HtmlRenderSource & {
         readonly threadId: ThreadId;
+        readonly livePath?: string | undefined;
         readonly title: string;
         readonly height: number;
         readonly localImages: boolean;
@@ -521,6 +523,7 @@ const MEASURE_FRAGMENT = htmlRenderThemeFragment(
 );
 
 const make = Effect.gen(function* () {
+  const scope = yield* Effect.scope;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
@@ -675,6 +678,7 @@ const make = Effect.gen(function* () {
   const publish = Effect.fn("HtmlRender.publish")(function* (
     input: HtmlRenderSource & {
       readonly threadId: ThreadId;
+      readonly livePath?: string | undefined;
       readonly title: string;
       readonly height: number;
       readonly localImages: boolean;
@@ -694,7 +698,29 @@ const make = Effect.gen(function* () {
     if (attachmentId === null || filePath === null) {
       return yield* new HtmlRenderStoreError({ cause: new Error("Invalid thread id.") });
     }
+    let livePath: string | undefined;
+    if (input.livePath !== undefined) {
+      const invalid = new HtmlRenderStoreError({
+        cause: new Error("Expected an absolute local JSON file."),
+      });
+      if (
+        !input.localImages ||
+        !path.isAbsolute(input.livePath) ||
+        isNetworkPath(input.livePath)
+      )
+        return yield* invalid;
+      livePath = yield* fileSystem
+        .realPath(input.livePath)
+        .pipe(Effect.mapError(() => invalid));
+      if (
+        !livePath.endsWith(".json") ||
+        (yield* isServerInternalPath(livePath)) ||
+        (yield* fileSystem.stat(livePath).pipe(Effect.mapError(() => invalid))).type !== "File"
+      )
+        return yield* invalid;
+    }
     const baseReference: HtmlRenderReference = {
+      ...(livePath ? { live: true } : {}),
       attachmentId,
       title: input.title.trim().slice(0, HTML_RENDER_MAX_TITLE_LENGTH) || "HTML",
       height: clampHtmlRenderHeight(input.height),
@@ -721,6 +747,13 @@ const make = Effect.gen(function* () {
           )
           .pipe(Effect.as(reference));
       }),
+      Effect.tap(() =>
+        livePath
+          ? threadViewers.liveData
+              .start(attachmentId, livePath)
+              .pipe(Effect.provideService(Scope.Scope, scope))
+          : Effect.void,
+      ),
       // An interrupted publish must leave neither an attachment nor a recoverable reference.
       Effect.onError(() =>
         Effect.all(

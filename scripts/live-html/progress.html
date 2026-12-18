@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      main { padding: 14px; border: 1px solid var(--border); border-radius: 12px; }
+      header { display: flex; align-items: baseline; gap: 10px; }
+      output { margin-left: auto; font-variant-numeric: tabular-nums; }
+      span { font-size: 12px; color: var(--muted-foreground); }
+      progress { display: block; width: 100%; margin-top: 10px; accent-color: #16a085; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header><strong>Download demo</strong><span>Waiting</span><output>0%</output></header>
+      <progress aria-label="Download progress" max="100" value="0"></progress>
+    </main>
+    <script>
+      window.t3?.onData(({ percent, done }) => {
+        document.querySelector("progress").value = percent;
+        document.querySelector("output").textContent = `${percent}%`;
+        document.querySelector("span").textContent = done ? "Done" : "Live";
+      });
+    </script>
+  </body>
+</html>

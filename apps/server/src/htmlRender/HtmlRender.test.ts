@@ -11,6 +11,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
 import * as NodeDgram from "node:dgram";
 import * as NodeHttp from "node:http";
 import * as NodeURL from "node:url";
@@ -52,6 +53,40 @@ const layerTest = layerHtmlRender();
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 describe("HtmlRender", () => {
+  it.effect("replays a finished live render after atomic file replacement", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const html = yield* HtmlRender.HtmlRender;
+      const { liveData } = yield* ThreadViewers.ThreadViewers;
+      const dir = yield* fs.makeTempDirectoryScoped();
+      const livePath = path.join(dir, "progress.json");
+      const input = {
+        threadId: ThreadId.make("live-render"),
+        livePath,
+        html: "<p>Progress</p>",
+        title: "Progress",
+        height: 100,
+      };
+      const initial = '{"percent":0}';
+      const final = '{"percent":100,"done":true}';
+      yield* fs.writeFileString(livePath, initial);
+      yield* html.publish({ ...input, localImages: false }).pipe(Effect.flip);
+      const card = yield* html.publish({ ...input, localImages: true });
+      expect(card.live).toBe(true);
+      const samples = () => liveData.subscribe(card.attachmentId);
+      const first = yield* Stream.runHead(samples());
+      expect(Option.getOrThrow(first).json).toBe(initial);
+      yield* fs.writeFileString(livePath, "{");
+      yield* fs.writeFileString(`${livePath}.new`, final);
+      yield* fs.rename(`${livePath}.new`, livePath);
+      const seen = yield* Stream.runCollect(samples());
+      expect(seen.at(-1)?.json).toBe(final);
+      yield* fs.remove(livePath);
+      expect(yield* Stream.runCollect(samples())).toEqual([{ json: final, done: true }]);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("refuses to read an existing local image for a caller without local images", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

@@ -39,6 +39,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { previewEnvironment } from "~/state/preview";
 import { isElectron } from "~/env";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
 import { createPositionMemory, PreviewPositionKey } from "./previewPosition";
@@ -345,8 +346,41 @@ function FileDocument(props: {
   );
 }
 
+function LiveHtmlBridge({
+  threadRef,
+  attachmentId,
+  frameRef,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly attachmentId: string;
+  readonly frameRef: React.RefObject<HTMLIFrameElement | null>;
+}) {
+  const sample = useAtomValue(
+    previewEnvironment.htmlRenderData({
+      environmentId: threadRef.environmentId,
+      input: { attachmentId },
+    }),
+  );
+  const port = useRef<MessagePort | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scope the transfer port to this sandbox document
+  useEffect(() => {
+    const target = frameRef.current?.contentWindow;
+    if (!target) return;
+    const channel = new MessageChannel();
+    port.current = channel.port1;
+    target.postMessage("t3:html-data", "*", [channel.port2]);
+    return () => channel.port1.close();
+  }, [frameRef]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- forward WS samples to the sandbox without reloading it
+  useEffect(() => {
+    if (sample._tag === "Success") port.current?.postMessage(JSON.parse(sample.value.json));
+  }, [sample]);
+  return null;
+}
+
 /** Keep the initial URL while mounted; re-signing must not reload the page. */
 export function HtmlRenderDocument(props: {
+  readonly liveAttachmentId?: string | undefined;
   readonly src: string;
   readonly title: string;
   readonly frameRef?: React.RefObject<HTMLIFrameElement | null>;
@@ -540,6 +574,13 @@ export function HtmlRenderDocument(props: {
         className={cn("border-0 scheme-light", props.className)}
         style={loaded ? { colorScheme: theme.appearance } : undefined}
       />
+      {loaded && props.liveAttachmentId && props.threadRef ? (
+        <LiveHtmlBridge
+          threadRef={props.threadRef}
+          attachmentId={props.liveAttachmentId}
+          frameRef={frameRef}
+        />
+      ) : null}
       {expandedImage !== null ? (
         <ExpandedImageDialog preview={expandedImage} onClose={() => setExpandedImage(null)} />
       ) : null}

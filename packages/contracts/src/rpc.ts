@@ -809,6 +809,7 @@ export const WS_METHODS = {
   worktreeSetupCancel: "worktreeSetup.cancel",
   subscribeTerminalMetadata: "subscribeTerminalMetadata",
   subscribePreviewEvents: "subscribePreviewEvents",
+  subscribeHtmlRenderData: "subscribeHtmlRenderData",
   subscribeHtmlPreviewTheme: "subscribeHtmlPreviewTheme",
   subscribeDiscoveredLocalServers: "subscribeDiscoveredLocalServers",
   subscribeDeviceState: "subscribeDeviceState",
@@ -2270,6 +2271,13 @@ const WsSubscribePreviewEventsRpc = Rpc.make(WS_METHODS.subscribePreviewEvents, 
   stream: true,
 });
 
+const WsSubscribeHtmlRenderDataRpc = Rpc.make(WS_METHODS.subscribeHtmlRenderData, {
+  payload: Schema.Struct({ attachmentId: TrimmedNonEmptyString }),
+  success: Schema.Struct({ json: Schema.String, done: Schema.Boolean }),
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
 const WsSubscribeHtmlPreviewThemeRpc = Rpc.make(WS_METHODS.subscribeHtmlPreviewTheme, {
   payload: Schema.Struct({ threadId: ThreadId, theme: HtmlPreviewTheme }),
   success: Schema.Literal(true),
@@ -3011,6 +3019,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPreviewReportProfilesRpc,
   WsPreviewReportStatusRpc,
   WsSubscribePreviewEventsRpc,
+  WsSubscribeHtmlRenderDataRpc,
   WsSubscribeHtmlPreviewThemeRpc,
   WsPreviewStopLocalServerRpc,
   WsSubscribeDiscoveredLocalServersRpc,
