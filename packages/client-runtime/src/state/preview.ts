@@ -31,6 +31,12 @@ export function createPreviewEnvironmentAtoms<R, E>(
       JSON.stringify([environmentId, input.threadId]),
   };
   return {
+    htmlRenderData: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:preview:html-data",
+      tag: WS_METHODS.subscribeHtmlRenderData,
+      idleTtlMs: 0,
+      completeWhen: (sample) => sample.done,
+    }),
     htmlPreviewTheme: (ref: ScopedThreadRef | null, theme: HtmlRenderTheme) =>
       ref === null
         ? idleHtmlPreviewTheme

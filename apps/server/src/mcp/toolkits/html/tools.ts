@@ -79,6 +79,12 @@ const HtmlRenderTool = Tool.make(HTML_RENDER_TOOL_NAME, {
   parameters: Schema.Struct({
     path: Schema.optional(HtmlPath),
     html: Schema.optional(Html),
+    live: Schema.optional(
+      Schema.Struct({ kind: Schema.Literal("jsonFile"), path: Schema.String }).annotate({
+        description:
+          "Full-access only: absolute path to an existing .json object file (64 KiB max). In the page call window.t3.onData(callback). Write done:true to freeze.",
+      }),
+    ),
     title: Schema.String.check(
       Schema.isMinLength(1),
       Schema.isMaxLength(HTML_RENDER_MAX_TITLE_LENGTH),
@@ -90,6 +96,7 @@ const HtmlRenderTool = Tool.make(HTML_RENDER_TOOL_NAME, {
   success: Schema.Struct({
     htmlRender: Schema.Struct({
       attachmentId: Schema.String,
+      live: Schema.optional(Schema.Boolean),
       title: Schema.String,
       height: Schema.Number,
       heights: Schema.optional(Schema.Array(Schema.Tuple([Schema.Int, Schema.Int]))),

@@ -39,6 +39,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { previewEnvironment } from "~/state/preview";
 import { isElectron } from "~/env";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
 import { createPositionMemory, PreviewPositionKey } from "./previewPosition";
@@ -224,29 +225,37 @@ const FILE_DOCUMENT_SWAP_TIMEOUT_MS = 5_000;
 
 const savedScrolls = createPositionMemory<FilePreviewScroll>();
 
-const popoutPosters = new WeakMap<Window, (target: Window, message: unknown) => void>();
+const popoutPosters = new WeakMap<
+  Window,
+  (target: Window, message: unknown, transfer: Transferable[]) => void
+>();
 
 /**
- * Preview pages take scroll restores and HTML render shortcuts only from their parent (see
+ * Preview pages take scroll restores, shortcuts and live data only from their parent (see
  * FILE_PREVIEW_SCROLL_SCRIPT, which older servers also inject, and the HTML render bootstrap), and a
  * message's source is the window whose code sent it. A pop-out runs no code of its own, so it gets a
  * one-line script that posts for this page.
  */
-function postMessageFrom(view: Window, target: Window, message: unknown) {
+function postMessageFrom(
+  view: Window,
+  target: Window,
+  message: unknown,
+  transfer: Transferable[] = [],
+) {
   let post = view === window ? undefined : popoutPosters.get(view);
   if (view !== window && post === undefined) {
     const script = view.document.createElement("script");
-    script.textContent = "window.t3PostMessage=function(t,m){t.postMessage(m,'*')}";
+    script.textContent = "window.t3PostMessage=function(t,m,p){t.postMessage(m,'*',p)}";
     view.document.head.append(script);
     script.remove();
     const posted: unknown = Reflect.get(view, "t3PostMessage");
     if (typeof posted === "function") {
-      post = (to, data) => Reflect.apply(posted, undefined, [to, data]);
+      post = (to, data, ports) => Reflect.apply(posted, undefined, [to, data, ports]);
       popoutPosters.set(view, post);
     }
   }
-  if (post === undefined) target.postMessage(message, "*");
-  else post(target, message);
+  if (post === undefined) target.postMessage(message, "*", transfer);
+  else post(target, message, transfer);
 }
 
 // URL renewals keep a revision's first URL, so they do not discard form input or scroll. A new
@@ -345,8 +354,46 @@ function FileDocument(props: {
   );
 }
 
+function LiveHtmlBridge({
+  threadRef,
+  attachmentId,
+  frameRef,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly attachmentId: string;
+  readonly frameRef: React.RefObject<HTMLIFrameElement | null>;
+}) {
+  const sample = useAtomValue(
+    previewEnvironment.htmlRenderData({
+      environmentId: threadRef.environmentId,
+      input: { attachmentId },
+    }),
+  );
+  const port = useRef<MessagePort | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scope the transfer port to this sandbox document
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame?.contentWindow) return;
+    const channel = new MessageChannel();
+    port.current = channel.port1;
+    postMessageFrom(
+      frame.ownerDocument.defaultView ?? window,
+      frame.contentWindow,
+      "t3:html-data",
+      [channel.port2],
+    );
+    return () => channel.port1.close();
+  }, [frameRef]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- forward WS samples to the sandbox without reloading it
+  useEffect(() => {
+    if (sample._tag === "Success") port.current?.postMessage(sample.value.json);
+  }, [sample]);
+  return null;
+}
+
 /** Keep the initial URL while mounted; re-signing must not reload the page. */
 export function HtmlRenderDocument(props: {
+  readonly liveAttachmentId?: string | undefined;
   readonly src: string;
   readonly title: string;
   readonly frameRef?: React.RefObject<HTMLIFrameElement | null>;
@@ -540,6 +587,13 @@ export function HtmlRenderDocument(props: {
         className={cn("border-0 scheme-light", props.className)}
         style={loaded ? { colorScheme: theme.appearance } : undefined}
       />
+      {loaded && props.liveAttachmentId && props.threadRef ? (
+        <LiveHtmlBridge
+          threadRef={props.threadRef}
+          attachmentId={props.liveAttachmentId}
+          frameRef={frameRef}
+        />
+      ) : null}
       {expandedImage !== null ? (
         <ExpandedImageDialog preview={expandedImage} onClose={() => setExpandedImage(null)} />
       ) : null}

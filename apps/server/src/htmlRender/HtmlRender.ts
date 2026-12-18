@@ -38,6 +38,7 @@ import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { resolveRootCliCommand } from "../cli/invocation.ts";
 import * as ServerConfig from "../config.ts";
 import { decodeHtmlAttribute } from "../project/ProjectFaviconResolver.ts";
+import * as LiveData from "./LiveData.ts";
 import * as HeadlessChrome from "./headlessChrome.ts";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
@@ -232,6 +233,7 @@ export class HtmlRender extends Context.Service<
     readonly publish: (
       input: HtmlRenderSource & {
         readonly threadId: ThreadId;
+        readonly livePath?: string | undefined;
         readonly title: string;
         readonly height: number;
         readonly localImages: boolean;
@@ -242,6 +244,7 @@ export class HtmlRender extends Context.Service<
       | HtmlRenderFileNotFoundError
       | HtmlRenderFileTooLargeError
       | HtmlRenderPrepareError
+      | LiveData.HtmlRenderDataError
       | HtmlRenderStoreError
     >;
     readonly preview: (
@@ -521,6 +524,7 @@ const MEASURE_FRAGMENT = htmlRenderThemeFragment(
 );
 
 const make = Effect.gen(function* () {
+  const liveData = yield* LiveData.LiveData;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
@@ -675,6 +679,7 @@ const make = Effect.gen(function* () {
   const publish = Effect.fn("HtmlRender.publish")(function* (
     input: HtmlRenderSource & {
       readonly threadId: ThreadId;
+      readonly livePath?: string | undefined;
       readonly title: string;
       readonly height: number;
       readonly localImages: boolean;
@@ -694,7 +699,11 @@ const make = Effect.gen(function* () {
     if (attachmentId === null || filePath === null) {
       return yield* new HtmlRenderStoreError({ cause: new Error("Invalid thread id.") });
     }
+    if (input.livePath !== undefined && !input.localImages) {
+      return yield* new LiveData.HtmlRenderDataError();
+    }
     const baseReference: HtmlRenderReference = {
+      ...(input.livePath !== undefined ? { live: true } : {}),
       attachmentId,
       title: input.title.trim().slice(0, HTML_RENDER_MAX_TITLE_LENGTH) || "HTML",
       height: clampHtmlRenderHeight(input.height),
@@ -703,6 +712,9 @@ const make = Effect.gen(function* () {
       Effect.mapError((cause) => new HtmlRenderStoreError({ cause })),
       Effect.uninterruptible,
       Effect.andThen(measure(html)),
+      Effect.tap(() =>
+        input.livePath === undefined ? Effect.void : liveData.start(attachmentId, input.livePath),
+      ),
       Effect.andThen((heights) => {
         const reference: HtmlRenderReference = {
           ...baseReference,
@@ -725,6 +737,7 @@ const make = Effect.gen(function* () {
       Effect.onError(() =>
         Effect.all(
           [
+            liveData.stop(attachmentId),
             fileSystem.remove(filePath, { force: true }).pipe(Effect.ignore),
             mcpSessions.takeHtmlRender(input.threadId, input, baseReference).pipe(Effect.ignore),
           ],

@@ -65,6 +65,7 @@ import * as DesktopBrowserChannel from "../preview/DesktopBrowserChannel.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
+import * as LiveData from "../htmlRender/LiveData.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 import * as ServerBrowser from "../preview/ServerBrowser.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -209,6 +210,7 @@ const layerIdentityAndStores = Layer.mergeAll(
   PendingSettleScripts.layer,
   ThreadSearch.layer,
   PreviewManager.layer,
+  LiveData.layer,
   PreviewBrowser.layer,
   PreviewAutomationBroker.layer,
   DesktopBrowserChannel.layer,

@@ -133,3 +133,27 @@ if (sheet) {
     listenForShortcuts();
   }
 }
+
+// The host transfers a port to this document only. Navigating the iframe does not
+// give the next document a running card's updates.
+if (window.parent !== window) {
+  const listeners = new Set();
+  let latest;
+  window.t3 = {
+    onData(listener) {
+      listeners.add(listener);
+      if (latest !== undefined) listener(latest);
+      return () => listeners.delete(listener);
+    },
+  };
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent || event.data !== "t3:html-data") return;
+    const port = event.ports[0];
+    if (!port) return;
+    port.onmessage = ({ data }) => {
+      // Parse in the sandbox so the host never needs to clone a deeply nested object.
+      latest = JSON.parse(data);
+      for (const listener of listeners) listener(latest);
+    };
+  });
+}

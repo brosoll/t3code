@@ -6,11 +6,13 @@ import {
 } from "@t3tools/shared/htmlRender";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { createPortal } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { previewEnvironment } from "~/state/preview";
 import { OwnerWindowContext } from "~/lib/ownerWindow";
 import { render } from "../../../test/render";
 
@@ -163,9 +165,14 @@ describe("HtmlRenderDocument", () => {
     await vi.waitFor(() => expect(forwarded).toHaveBeenCalledWith("}"));
   });
 
-  it("forwards Ctrl+F from a focused HTML render inside a thread pop-out", async () => {
+  it("delivers live data and forwards Ctrl+F in a thread pop-out", async () => {
+    const threadRef = scopeThreadRef(EnvironmentId.make("local"), ThreadId.make("thread"));
+    using _data = vi
+      .spyOn(previewEnvironment, "htmlRenderData")
+      .mockReturnValue(Atom.make(AsyncResult.success({ json: '{"percent":42}', done: false })));
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
     const html = injectHtmlRenderBootstrap(`<!doctype html><html><body><p>Ready</p><script>
+      window.t3.onData(({ percent }) => parent.postMessage({ percent }, "*"));
       addEventListener("message", (event) => {
         if (event.data?.params?.shortcuts) parent.postMessage("shortcuts-received", "*");
       });
@@ -180,8 +187,10 @@ describe("HtmlRenderDocument", () => {
     const popoutWindow = popout.contentWindow;
     if (popoutWindow === null) throw new Error("expected pop-out iframe window");
     const receivedShortcuts = vi.fn();
+    const receivedData = vi.fn();
     const onPopoutMessage = (event: MessageEvent) => {
       if (event.data === "shortcuts-received") receivedShortcuts();
+      if (event.data?.percent !== undefined) receivedData(event.data.percent);
     };
     popoutWindow.addEventListener("message", onPopoutMessage);
     using _listener = {
@@ -191,7 +200,12 @@ describe("HtmlRenderDocument", () => {
     await using _screen = await render(
       createPortal(
         <OwnerWindowContext value={popoutWindow}>
-          <HtmlRenderDocument src={src} title="Pop-out keys" />
+          <HtmlRenderDocument
+            src={src}
+            title="Pop-out keys"
+            threadRef={threadRef}
+            liveAttachmentId="progress"
+          />
         </OwnerWindowContext>,
         popoutWindow.document.body,
       ),
@@ -203,6 +217,7 @@ describe("HtmlRenderDocument", () => {
     renderFrame.addEventListener("keydown", (event) => forwarded(event.key));
 
     await vi.waitFor(() => expect(receivedShortcuts).toHaveBeenCalled());
+    await vi.waitFor(() => expect(receivedData).toHaveBeenCalledWith(42));
     const outer = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
     const popoutBox = popout.getBoundingClientRect();
     const renderBox = renderFrame.getBoundingClientRect();

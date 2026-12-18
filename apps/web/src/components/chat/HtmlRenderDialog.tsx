@@ -64,6 +64,9 @@ export function HtmlRenderDialog(props: {
             <div ref={measureBox}>
               <div style={{ zoom, height }}>
                 <HtmlRenderDocument
+                  liveAttachmentId={
+                    props.htmlRender.live ? props.htmlRender.attachmentId : undefined
+                  }
                   frameRef={previewRef}
                   src={props.src}
                   title={title}

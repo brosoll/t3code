@@ -34,6 +34,7 @@ import { McpSchema, McpServer } from "effect/ai";
 
 import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
+import * as LiveData from "../../htmlRender/LiveData.ts";
 import * as ServerConfig from "../../config.ts";
 import { CodexProviderCapabilities } from "../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
@@ -332,6 +333,24 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
       expect(yield* byPath(name, scope), name).toContain("only full-access threads");
       expect(yield* byPath(name, fullAccess), name).toContain("does not exist");
     }
+    const withLiveFile = (caller: McpInvocationContext.McpInvocationScope) =>
+      server
+        .callTool({
+          name: "html_render",
+          arguments: {
+            html: "<p>Progress</p>",
+            title: "Progress",
+            height: 100,
+            live: { kind: "jsonFile", path: "/t3-missing-dir/progress.json" },
+          },
+        })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, caller),
+          Effect.provideService(McpSchema.McpServerClient, client),
+          Effect.map((result) => (result.isError ? JSON.stringify(result.content) : undefined)),
+        );
+    expect(yield* withLiveFile(scope)).toContain("require a full-access thread");
+    expect(yield* withLiveFile(fullAccess)).toContain("readable local .json file");
     // Inlining a local image is a read the server does for the caller as well, however the
     // reference is spelled.
     const withLocalImage = (
@@ -372,7 +391,7 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(McpProviderSessions.layer),
         Layer.provide(ThreadViewers.layer),
-        Layer.provide(PreviewBrowser.layer),
+        Layer.provide(Layer.merge(PreviewBrowser.layer, LiveData.layer)),
         Layer.provide(
           layerCoreSupport({
             prefix: "t3-mcp-html-render-",
